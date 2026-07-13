@@ -227,7 +227,71 @@ export async function discover(root: string): Promise<DiscoverResult> {
     return { layout: 'monorepo', modules: [toModule(abs, abs, rootPkg, rootPm)] };
   }
 
-  return { layout: 'monorepo', modules: [] };
+  // 4) Non-npm fallback: browser extensions / script-only projects (no package.json).
+  const nonNpm = await discoverNonNpm(abs);
+  return { layout: 'monorepo', modules: dedupeIds(nonNpm) };
+}
+
+const NON_NPM_IGNORE = ['**/node_modules/**', '**/dist/**', '**/build/**', '**/.git/**'];
+
+/** Detect modules in projects that have no package.json (WebExtensions, loose scripts). */
+async function discoverNonNpm(root: string): Promise<Module[]> {
+  // 4a) WebExtension: a manifest.json carrying `manifest_version`.
+  const manifests = await fg('**/manifest.json', {
+    cwd: root,
+    ignore: NON_NPM_IGNORE,
+    onlyFiles: true,
+    absolute: true,
+    deep: 5,
+  });
+  const modules: Module[] = [];
+  for (const mf of manifests.sort()) {
+    const json = await readJson<{ manifest_version?: number; name?: string }>(mf);
+    if (!json || json.manifest_version === undefined) continue; // PWA/web manifests lack this
+    const dir = path.dirname(mf);
+    const rel = path.relative(root, dir) || '.';
+    const name = json.name ?? path.basename(dir);
+    modules.push({
+      id: name,
+      name,
+      path: rel,
+      role: 'frontend',
+      significance: 'product',
+      frameworks: [],
+      provenance: {
+        method: 'extracted',
+        evidence: [`webextension manifest: ${path.join(rel, 'manifest.json')} (mv${json.manifest_version})`],
+      },
+    });
+  }
+  if (modules.length > 0) return modules;
+
+  // 4b) Loose source: JS/TS files but no manifest at all → one root module.
+  const src = await fg('**/*.{ts,tsx,js,jsx,mjs,cjs}', {
+    cwd: root,
+    ignore: NON_NPM_IGNORE,
+    onlyFiles: true,
+    deep: 5,
+  });
+  if (src.length > 0) {
+    const name = path.basename(root);
+    return [
+      {
+        id: name,
+        name,
+        path: '.',
+        role: 'unknown',
+        significance: 'product',
+        frameworks: [],
+        provenance: {
+          method: 'extracted',
+          evidence: [`${src.length} JS/TS source file(s), no package.json`],
+        },
+      },
+    ];
+  }
+
+  return [];
 }
 
 /** Guarantee unique ids; on collision, disambiguate with the relative path. */
