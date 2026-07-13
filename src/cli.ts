@@ -5,6 +5,20 @@ import { buildIR, writeIR } from './ir.js';
 import { serve } from './serve.js';
 import type { IR, Module, ModuleRole, ModuleSignificance } from './types.js';
 
+// Load a .env from the working directory if present (for ANTHROPIC_API_KEY etc.), without
+// clobbering vars already set in the environment. process.loadEnvFile is Node 20.12+/24.
+loadDotenv();
+function loadDotenv(): void {
+  const original = { ...process.env };
+  try {
+    (process as unknown as { loadEnvFile: (p?: string) => void }).loadEnvFile('.env');
+  } catch {
+    return; // no .env, or unsupported runtime — silently skip
+  }
+  // Real shell exports should win over the file: restore anything that was already set.
+  for (const [key, val] of Object.entries(original)) if (val !== undefined) process.env[key] = val;
+}
+
 interface Args {
   command: 'analyze' | 'serve';
   target: string;
