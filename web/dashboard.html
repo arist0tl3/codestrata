@@ -68,7 +68,7 @@
       <div id="main">
         <svg id="svg"><g id="viewport"><g id="edges"></g><g id="nodes"></g></g></svg>
         <div id="topbar">
-          <div class="title">shared-component view <small id="sub"></small></div>
+          <div class="title">feature map <small id="sub"></small></div>
           <label class="ctl"><input type="checkbox" id="sharedOnly" /> shared blocks &amp; consumers</label>
           <span id="modules"></span>
           <div id="stale"></div>
@@ -88,8 +88,10 @@
 
       async function main() {
         const ir = await (await fetch('/ir.json')).json();
+        const nFeat = ir.units.filter(u => u.kind === 'feature').length;
+        const nShared = ir.units.filter(u => u.kind === 'shared-block').length;
         document.getElementById('sub').textContent =
-          `· ${ir.target.root.split('/').pop()} · ${ir.units.length} areas · ${ir.units.filter(u => u.kind === 'shared-block').length} shared`;
+          `· ${ir.target.root.split('/').pop()} · ${nFeat} features · ${nShared} shared`;
         checkStale(ir);
 
         // Build node/edge model from units + unitEdges.
