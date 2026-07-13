@@ -11,18 +11,20 @@ interface Args {
   json: boolean;
   all: boolean;
   write: boolean;
+  llm: boolean;
   port: number;
   help: boolean;
 }
 
 function parseArgs(argv: string[]): Args {
-  const args: Args = { command: 'analyze', target: '.', json: false, all: false, write: true, port: 4173, help: false };
+  const args: Args = { command: 'analyze', target: '.', json: false, all: false, write: true, llm: true, port: 4173, help: false };
   const positionals: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     if (a === '--json') args.json = true;
     else if (a === '--all') args.all = true;
     else if (a === '--no-write') args.write = false;
+    else if (a === '--no-llm') args.llm = false;
     else if (a === '--port') args.port = Number(argv[++i]);
     else if (a === '-h' || a === '--help') args.help = true;
     else if (!a.startsWith('-')) positionals.push(a);
@@ -50,8 +52,11 @@ Options:
   --all           Include examples/fixtures/docs in the module listing (collapsed by default)
   --json          Print the full IR as JSON to stdout
   --no-write      Do not write .bootstrap/ir.json
+  --no-llm        Skip the LLM naming pass (features keep deterministic directory names)
   --port N        Dashboard port (default 4173)
   -h, --help      Show this help
+
+The LLM naming pass runs when ANTHROPIC_API_KEY is set (override the model with BOOTSTRAP_MODEL).
 `;
 
 const ROLE_ORDER: ModuleRole[] = ['frontend', 'backend', 'shared', 'tool', 'unknown'];
@@ -154,7 +159,13 @@ async function main(): Promise<void> {
     return;
   }
 
-  const ir = await buildIR(target);
+  let distillNote = '';
+  const ir = await buildIR(target, {
+    llm: args.llm,
+    onDistill: ({ provider, named, cached }) => {
+      distillNote = `  named ${named} + reused ${cached} features via ${provider}`;
+    },
+  });
   const writtenPath = args.write ? await writeIR(target, ir) : undefined;
 
   if (args.json) {
@@ -163,6 +174,7 @@ async function main(): Promise<void> {
   }
   printHuman(target, ir.target.layout, ir.modules, args.all);
   printSubstrate(ir, writtenPath);
+  if (distillNote) console.log(distillNote + '\n');
 }
 
 main().catch((err) => {

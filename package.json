@@ -20,6 +20,7 @@
     "start": "node dist/cli.js"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^0.111.0",
     "fast-glob": "^3.3.2",
     "ts-morph": "^24.0.0",
     "yaml": "^2.5.0"

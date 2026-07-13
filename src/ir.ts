@@ -4,8 +4,15 @@ import path from 'node:path';
 import { aggregate } from './aggregate.js';
 import { extractCoChange } from './cochange.js';
 import { discover } from './discover.js';
+import { distill } from './distill.js';
+import { createProvider } from './llm.js';
 import { extractSubstrate } from './substrate.js';
 import { SCHEMA_VERSION, type IR } from './types.js';
+
+export interface BuildOptions {
+  llm?: boolean; // run the LLM naming pass (default true when a provider is available)
+  onDistill?: (info: { provider: string; named: number; cached: number }) => void;
+}
 
 /** git HEAD of the target, or a marker when it is not a repo. */
 function sourceRevision(root: string): string {
@@ -16,14 +23,14 @@ function sourceRevision(root: string): string {
   }
 }
 
-export async function buildIR(root: string): Promise<IR> {
+export async function buildIR(root: string, opts: BuildOptions = {}): Promise<IR> {
   const abs = path.resolve(root);
   const { layout, modules } = await discover(abs);
   const { files, fileEdges } = await extractSubstrate(abs, modules);
   const cochange = extractCoChange(abs, new Set(files.map((f) => f.id)));
   const { units, unitEdges } = aggregate(modules, files, fileEdges, cochange);
 
-  return {
+  const ir: IR = {
     schemaVersion: SCHEMA_VERSION,
     target: { root: abs, layout },
     modules,
@@ -36,6 +43,17 @@ export async function buildIR(root: string): Promise<IR> {
     generatedAt: new Date().toISOString(),
     sourceRevision: sourceRevision(abs),
   };
+
+  // LLM naming pass (deterministic boundaries already set; this only labels them).
+  if (opts.llm !== false) {
+    const provider = createProvider();
+    if (provider) {
+      const res = await distill(abs, ir, provider);
+      opts.onDistill?.({ provider: provider.id, ...res });
+    }
+  }
+
+  return ir;
 }
 
 /** Write IR to <root>/.bootstrap/ir.json and return the path written. */
