@@ -116,9 +116,17 @@ function printSubstrate(ir: IR, writtenPath?: string): void {
   console.log(`    possibly-unused: ${unused}${unused ? '  (inferred — see ir.json)' : ''}`);
 
   const shared = ir.units.filter((u) => u.kind === 'shared-block');
-  if (ir.units.length) {
-    console.log(`\n  areas: ${ir.units.length}  ·  shared blocks: ${shared.length}`);
-    const consumersOf = (id: string) => new Set(ir.unitEdges.filter((e) => e.to === id).map((e) => e.from)).size;
+  const features = ir.units.filter((u) => u.kind === 'feature');
+  const consumersOf = (id: string) => new Set(ir.unitEdges.filter((e) => e.to === id).map((e) => e.from)).size;
+  if (features.length) {
+    console.log(`\n  features (${features.length})`);
+    for (const u of features.sort((a, b) => b.fileIds.length - a.fileIds.length)) {
+      const inferred = u.provenance.method === 'inferred' ? ' *' : '';
+      console.log(`    · ${u.name}${inferred}  —  ${u.fileIds.length} files`);
+    }
+  }
+  if (shared.length) {
+    console.log(`\n  shared blocks (${shared.length})`);
     for (const u of shared.sort((a, b) => consumersOf(b.id) - consumersOf(a.id))) {
       console.log(`    · ${u.name}  —  used by ${consumersOf(u.id)} areas, ${u.fileIds.length} files`);
     }

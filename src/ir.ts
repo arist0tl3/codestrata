@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { aggregate } from './aggregate.js';
+import { extractCoChange } from './cochange.js';
 import { discover } from './discover.js';
 import { extractSubstrate } from './substrate.js';
 import { SCHEMA_VERSION, type IR } from './types.js';
@@ -19,7 +20,8 @@ export async function buildIR(root: string): Promise<IR> {
   const abs = path.resolve(root);
   const { layout, modules } = await discover(abs);
   const { files, fileEdges } = await extractSubstrate(abs, modules);
-  const { units, unitEdges } = aggregate(modules, files, fileEdges);
+  const cochange = extractCoChange(abs, new Set(files.map((f) => f.id)));
+  const { units, unitEdges } = aggregate(modules, files, fileEdges, cochange);
 
   return {
     schemaVersion: SCHEMA_VERSION,
