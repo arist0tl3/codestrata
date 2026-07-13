@@ -26,12 +26,13 @@ interface Args {
   all: boolean;
   write: boolean;
   llm: boolean;
+  build: boolean;
   port: number;
   help: boolean;
 }
 
 function parseArgs(argv: string[]): Args {
-  const args: Args = { command: 'analyze', target: '.', json: false, all: false, write: true, llm: true, port: 4173, help: false };
+  const args: Args = { command: 'analyze', target: '.', json: false, all: false, write: true, llm: true, build: true, port: 4173, help: false };
   const positionals: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
@@ -39,6 +40,7 @@ function parseArgs(argv: string[]): Args {
     else if (a === '--all') args.all = true;
     else if (a === '--no-write') args.write = false;
     else if (a === '--no-llm') args.llm = false;
+    else if (a === '--no-build') args.build = false;
     else if (a === '--port') args.port = Number(argv[++i]);
     else if (a === '-h' || a === '--help') args.help = true;
     else if (!a.startsWith('-')) positionals.push(a);
@@ -60,7 +62,7 @@ Usage:
 
 Commands:
   (default)       Analyze the target and write .bootstrap/ir.json
-  serve           Start the local dashboard (shared-component view)
+  serve           Regenerate the IR and start the local dashboard (use --no-build to reuse ir.json)
 
 Options:
   --all           Include examples/fixtures/docs in the module listing (collapsed by default)
@@ -169,7 +171,7 @@ async function main(): Promise<void> {
   }
 
   if (args.command === 'serve') {
-    await serve(target, args.port);
+    await serve(target, args.port, { build: args.build, llm: args.llm });
     return;
   }
 
