@@ -1,22 +1,24 @@
 #!/usr/bin/env node
 import { existsSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { discover } from './discover.js';
-import type { Module, ModuleRole, ModuleSignificance } from './types.js';
+import { buildIR, writeIR } from './ir.js';
+import type { IR, Module, ModuleRole, ModuleSignificance } from './types.js';
 
 interface Args {
   target: string;
   json: boolean;
   all: boolean;
+  write: boolean;
   help: boolean;
 }
 
 function parseArgs(argv: string[]): Args {
-  const args: Args = { target: '.', json: false, all: false, help: false };
+  const args: Args = { target: '.', json: false, all: false, write: true, help: false };
   const positionals: string[] = [];
   for (const a of argv) {
     if (a === '--json') args.json = true;
     else if (a === '--all') args.all = true;
+    else if (a === '--no-write') args.write = false;
     else if (a === '-h' || a === '--help') args.help = true;
     else if (!a.startsWith('-')) positionals.push(a);
   }
@@ -24,17 +26,18 @@ function parseArgs(argv: string[]): Args {
   return args;
 }
 
-const HELP = `bootstrap-skills — discover a TS/React/Node monorepo's modules (M0)
+const HELP = `bootstrap-skills — extract a repo's substrate into .bootstrap/ir.json (M1)
 
 Usage:
-  bootstrap-skills [path] [--all] [--json]
+  bootstrap-skills [path] [--all] [--json] [--no-write]
 
 Arguments:
   path            Target monorepo or folder of repos (default: current directory)
 
 Options:
-  --all           Include examples/fixtures/docs (collapsed by default)
-  --json          Emit the discovery result as JSON (always includes everything)
+  --all           Include examples/fixtures/docs in the module listing (collapsed by default)
+  --json          Print the full IR as JSON to stdout
+  --no-write      Do not write .bootstrap/ir.json
   -h, --help      Show this help
 `;
 
@@ -88,6 +91,20 @@ function printHuman(target: string, layout: string, modules: Module[], all: bool
   }
 }
 
+function printSubstrate(ir: IR, writtenPath?: string): void {
+  const staticEdges = ir.fileEdges.filter((e) => !e.dynamic).length;
+  const dynEdges = ir.fileEdges.length - staticEdges;
+  const unused = ir.files.filter((f) => f.unused).length;
+  const byRole = (r: string) => ir.files.filter((f) => f.roles.includes(r as never)).length;
+
+  console.log('  substrate');
+  console.log(`    files: ${ir.files.length}  (source ${byRole('source')}, test ${byRole('test')}, config ${byRole('config')}, entrypoint ${byRole('entrypoint')})`);
+  console.log(`    import edges: ${ir.fileEdges.length}  (static ${staticEdges}, dynamic ${dynEdges})`);
+  console.log(`    possibly-unused: ${unused}${unused ? '  (inferred — see ir.json)' : ''}`);
+  if (writtenPath) console.log(`\n  wrote ${writtenPath}`);
+  console.log('');
+}
+
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   if (args.help) {
@@ -102,13 +119,15 @@ async function main(): Promise<void> {
     return;
   }
 
-  const result = await discover(target);
+  const ir = await buildIR(target);
+  const writtenPath = args.write ? await writeIR(target, ir) : undefined;
 
   if (args.json) {
-    console.log(JSON.stringify({ target, ...result }, null, 2));
+    console.log(JSON.stringify(ir, null, 2));
     return;
   }
-  printHuman(target, result.layout, result.modules, args.all);
+  printHuman(target, ir.target.layout, ir.modules, args.all);
+  printSubstrate(ir, writtenPath);
 }
 
 main().catch((err) => {
