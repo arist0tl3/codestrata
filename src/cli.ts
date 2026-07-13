@@ -2,42 +2,55 @@
 import { existsSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { buildIR, writeIR } from './ir.js';
+import { serve } from './serve.js';
 import type { IR, Module, ModuleRole, ModuleSignificance } from './types.js';
 
 interface Args {
+  command: 'analyze' | 'serve';
   target: string;
   json: boolean;
   all: boolean;
   write: boolean;
+  port: number;
   help: boolean;
 }
 
 function parseArgs(argv: string[]): Args {
-  const args: Args = { target: '.', json: false, all: false, write: true, help: false };
+  const args: Args = { command: 'analyze', target: '.', json: false, all: false, write: true, port: 4173, help: false };
   const positionals: string[] = [];
-  for (const a of argv) {
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]!;
     if (a === '--json') args.json = true;
     else if (a === '--all') args.all = true;
     else if (a === '--no-write') args.write = false;
+    else if (a === '--port') args.port = Number(argv[++i]);
     else if (a === '-h' || a === '--help') args.help = true;
     else if (!a.startsWith('-')) positionals.push(a);
   }
-  if (positionals[0]) args.target = positionals[0];
+  if (positionals[0] === 'serve') {
+    args.command = 'serve';
+    if (positionals[1]) args.target = positionals[1];
+  } else if (positionals[0]) {
+    args.target = positionals[0];
+  }
   return args;
 }
 
-const HELP = `bootstrap-skills — extract a repo's substrate into .bootstrap/ir.json (M1)
+const HELP = `bootstrap-skills — model a TS/React/Node repo; render reuse + feature views (M2)
 
 Usage:
   bootstrap-skills [path] [--all] [--json] [--no-write]
+  bootstrap-skills serve [path] [--port N]
 
-Arguments:
-  path            Target monorepo or folder of repos (default: current directory)
+Commands:
+  (default)       Analyze the target and write .bootstrap/ir.json
+  serve           Start the local dashboard (shared-component view)
 
 Options:
   --all           Include examples/fixtures/docs in the module listing (collapsed by default)
   --json          Print the full IR as JSON to stdout
   --no-write      Do not write .bootstrap/ir.json
+  --port N        Dashboard port (default 4173)
   -h, --help      Show this help
 `;
 
@@ -125,6 +138,11 @@ async function main(): Promise<void> {
   if (!existsSync(target) || !statSync(target).isDirectory()) {
     console.error(`error: target is not a directory: ${target}`);
     process.exitCode = 1;
+    return;
+  }
+
+  if (args.command === 'serve') {
+    await serve(target, args.port);
     return;
   }
 

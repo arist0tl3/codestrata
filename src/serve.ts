@@ -1,0 +1,59 @@
+import { execFileSync } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { createServer } from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { buildIR, writeIR } from './ir.js';
+import type { IR } from './types.js';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const DASHBOARD = path.resolve(HERE, '..', 'web', 'dashboard.html');
+
+function liveRevision(root: string): string {
+  try {
+    return execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
+  } catch {
+    return 'nogit';
+  }
+}
+
+/** Read the existing IR (spec: serve reads ir.json); build it once if absent. */
+async function loadIR(root: string): Promise<IR> {
+  const irPath = path.join(root, '.bootstrap', 'ir.json');
+  if (existsSync(irPath)) {
+    return JSON.parse(await readFile(irPath, 'utf8')) as IR;
+  }
+  const ir = await buildIR(root);
+  await writeIR(root, ir);
+  return ir;
+}
+
+export async function serve(target: string, port: number): Promise<void> {
+  const root = path.resolve(target);
+  const ir = await loadIR(root);
+  const html = await readFile(DASHBOARD, 'utf8');
+
+  const server = createServer((req, res) => {
+    const url = (req.url ?? '/').split('?')[0];
+    if (url === '/' || url === '/index.html') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end(html);
+    } else if (url === '/ir.json') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(ir));
+    } else if (url === '/api/rev') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ live: liveRevision(root), generated: ir.sourceRevision }));
+    } else {
+      res.writeHead(404).end('not found');
+    }
+  });
+
+  server.listen(port, () => {
+    console.log(`\n  bootstrap-skills · dashboard`);
+    console.log(`  target: ${root}`);
+    console.log(`  IR: ${ir.units.length} areas, ${ir.units.filter((u) => u.kind === 'shared-block').length} shared blocks`);
+    console.log(`\n  open  http://localhost:${port}\n  (Ctrl-C to stop)\n`);
+  });
+}
