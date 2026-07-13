@@ -101,6 +101,15 @@ function printSubstrate(ir: IR, writtenPath?: string): void {
   console.log(`    files: ${ir.files.length}  (source ${byRole('source')}, test ${byRole('test')}, config ${byRole('config')}, entrypoint ${byRole('entrypoint')})`);
   console.log(`    import edges: ${ir.fileEdges.length}  (static ${staticEdges}, dynamic ${dynEdges})`);
   console.log(`    possibly-unused: ${unused}${unused ? '  (inferred — see ir.json)' : ''}`);
+
+  const shared = ir.units.filter((u) => u.kind === 'shared-block');
+  if (ir.units.length) {
+    console.log(`\n  areas: ${ir.units.length}  ·  shared blocks: ${shared.length}`);
+    const consumersOf = (id: string) => new Set(ir.unitEdges.filter((e) => e.to === id).map((e) => e.from)).size;
+    for (const u of shared.sort((a, b) => consumersOf(b.id) - consumersOf(a.id))) {
+      console.log(`    · ${u.name}  —  used by ${consumersOf(u.id)} areas, ${u.fileIds.length} files`);
+    }
+  }
   if (writtenPath) console.log(`\n  wrote ${writtenPath}`);
   console.log('');
 }
