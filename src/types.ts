@@ -15,11 +15,15 @@ export type ModuleRole = 'frontend' | 'backend' | 'shared' | 'tool' | 'unknown';
 export type PackageManager = 'npm' | 'yarn' | 'pnpm' | 'bun';
 export type Framework = 'next' | 'react-router' | 'express' | 'nestjs';
 
+/** Whether a module is real product code or auxiliary (kept in IR, collapsed in the headline). */
+export type ModuleSignificance = 'product' | 'example' | 'fixture' | 'docs';
+
 export interface Module {
   id: string;
   name: string;
   path: string; // relative to target root ('.' for the root package)
   role: ModuleRole;
+  significance: ModuleSignificance;
   packageManager?: PackageManager;
   private?: boolean;
   frameworks: Framework[];

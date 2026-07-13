@@ -3,7 +3,14 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import fg from 'fast-glob';
 import { parse as parseYaml } from 'yaml';
-import type { Framework, Module, ModuleRole, PackageManager, Provenance } from './types.js';
+import type {
+  Framework,
+  Module,
+  ModuleRole,
+  ModuleSignificance,
+  PackageManager,
+  Provenance,
+} from './types.js';
 
 interface PackageJson {
   name?: string;
@@ -130,6 +137,25 @@ function classifyRole(name: string, deps: Set<string>, evidence: string[]): Modu
   return 'unknown';
 }
 
+/** Path/name signals that a module is auxiliary rather than product code. */
+function classifySignificance(rel: string, name: string, evidence: string[]): ModuleSignificance {
+  const segs = rel.split('/');
+  const has = (re: RegExp) => segs.some((s) => re.test(s));
+  if (has(/^(__tests__|__fixtures__|__mocks__|fixtures?|tests?|e2e|spec)$/) || /(^|\/)test-/.test(name) || /^(@[^/]+\/)?test-/.test(name)) {
+    evidence.push('significance: fixture (path/name)');
+    return 'fixture';
+  }
+  if (has(/^(playground|examples?|demos?|sandbox|templates?)$/)) {
+    evidence.push('significance: example (path)');
+    return 'example';
+  }
+  if (has(/^docs?$/) || /(^|[/@])docs?($|[/-])/.test(name)) {
+    evidence.push('significance: docs (path/name)');
+    return 'docs';
+  }
+  return 'product';
+}
+
 function toModule(
   root: string,
   dir: string,
@@ -143,6 +169,7 @@ function toModule(
   const frameworks = detectFrameworks(deps);
   frameworks.forEach((fw) => evidence.push(`framework: ${fw}`));
   const role = classifyRole(name, deps, evidence);
+  const significance = classifySignificance(rel, name, evidence);
 
   const provenance: Provenance = { method: 'extracted', evidence };
   return {
@@ -150,6 +177,7 @@ function toModule(
     name,
     path: rel,
     role,
+    significance,
     packageManager: detectPackageManager(dir) ?? rootPm,
     private: pkg.private,
     frameworks,
@@ -174,7 +202,8 @@ export async function discover(root: string): Promise<DiscoverResult> {
     return { layout: 'monorepo', modules: dedupeIds(modules) };
   }
 
-  // 2) Multi-repo: immediate child dirs that each carry a manifest.
+  // 2) Child dirs that each carry a manifest. Layout hinges on whether the *target*
+  //    is itself one repo (→ monorepo) or a folder of independent repos (→ multi-repo).
   const childManifests = await fg('*/package.json', {
     cwd: abs,
     ignore: ['**/node_modules/**'],
@@ -182,13 +211,15 @@ export async function discover(root: string): Promise<DiscoverResult> {
     absolute: true,
   });
   if (childManifests.length > 0) {
+    const targetIsRepo = existsSync(path.join(abs, '.git'));
+    const layout = targetIsRepo ? 'monorepo' : 'multi-repo';
     const modules: Module[] = [];
     for (const m of childManifests.sort()) {
       const dir = path.dirname(m);
       const pkg = await readJson<PackageJson>(m);
-      if (pkg) modules.push(toModule(abs, dir, pkg, detectPackageManager(dir)));
+      if (pkg) modules.push(toModule(abs, dir, pkg, detectPackageManager(dir) ?? rootPm));
     }
-    return { layout: 'multi-repo', modules: dedupeIds(modules) };
+    return { layout, modules: dedupeIds(modules) };
   }
 
   // 3) Single package — treat the root as one module.
