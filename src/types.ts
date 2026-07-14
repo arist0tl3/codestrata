@@ -53,7 +53,9 @@ export interface Unit {
   name: string;
   kind: UnitKind;
   fileIds: string[];
-  summary?: string;
+  summary?: string; // one line — what it is
+  description?: string; // how it works: responsibilities, key files, flow (LLM → inferred)
+  connections?: string; // how it relates to other units (LLM → inferred)
   provenance: Provenance;
 }
 
