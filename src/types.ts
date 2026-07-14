@@ -1,4 +1,4 @@
-// bootstrap-skills IR — v0.2 (see spec/v0.2.md)
+// codestrata IR — v0.2 (see spec/v0.2.md)
 // M0 populates `modules` only; the rest of the shape is declared so later milestones slot in.
 
 export const SCHEMA_VERSION = '0.2.0';

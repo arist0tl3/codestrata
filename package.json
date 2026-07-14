@@ -1,10 +1,10 @@
 {
-  "name": "bootstrap-skills",
+  "name": "codestrata",
   "version": "0.0.0",
   "description": "Extract a structured model of a TS/React/Node monorepo and render reuse + feature views.",
   "type": "module",
   "bin": {
-    "bootstrap-skills": "./dist/cli.js"
+    "codestrata": "./dist/cli.js"
   },
   "files": [
     "dist",

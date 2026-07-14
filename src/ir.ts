@@ -56,9 +56,9 @@ export async function buildIR(root: string, opts: BuildOptions = {}): Promise<IR
   return ir;
 }
 
-/** Write IR to <root>/.bootstrap/ir.json and return the path written. */
+/** Write IR to <root>/.codestrata/ir.json and return the path written. */
 export async function writeIR(root: string, ir: IR): Promise<string> {
-  const dir = path.join(path.resolve(root), '.bootstrap');
+  const dir = path.join(path.resolve(root), '.codestrata');
   await mkdir(dir, { recursive: true });
   const out = path.join(dir, 'ir.json');
   await writeFile(out, JSON.stringify(ir, null, 2) + '\n', 'utf8');

@@ -54,25 +54,25 @@ function parseArgs(argv: string[]): Args {
   return args;
 }
 
-const HELP = `bootstrap-skills — model a TS/React/Node repo; render reuse + feature views (M2)
+const HELP = `codestrata — model a TS/React/Node repo; render reuse + feature views (M2)
 
 Usage:
-  bootstrap-skills [path] [--all] [--json] [--no-write]
-  bootstrap-skills serve [path] [--port N]
+  codestrata [path] [--all] [--json] [--no-write]
+  codestrata serve [path] [--port N]
 
 Commands:
-  (default)       Analyze the target and write .bootstrap/ir.json
+  (default)       Analyze the target and write .codestrata/ir.json
   serve           Regenerate the IR and start the local dashboard (use --no-build to reuse ir.json)
 
 Options:
   --all           Include examples/fixtures/docs in the module listing (collapsed by default)
   --json          Print the full IR as JSON to stdout
-  --no-write      Do not write .bootstrap/ir.json
+  --no-write      Do not write .codestrata/ir.json
   --no-llm        Skip the LLM naming pass (features keep deterministic directory names)
   --port N        Dashboard port (default 4173)
   -h, --help      Show this help
 
-The LLM naming pass runs when ANTHROPIC_API_KEY is set (override the model with BOOTSTRAP_MODEL).
+The LLM naming pass runs when ANTHROPIC_API_KEY is set (override the model with CODESTRATA_MODEL).
 `;
 
 const ROLE_ORDER: ModuleRole[] = ['frontend', 'backend', 'shared', 'tool', 'unknown'];
@@ -90,7 +90,7 @@ function printHuman(target: string, layout: string, modules: Module[], all: bool
   const aux = modules.filter((m) => m.significance !== 'product');
   const shown = all ? modules : product;
 
-  console.log(`\n  bootstrap-skills · discover`);
+  console.log(`\n  codestrata · discover`);
   console.log(`  target: ${target}`);
   console.log(`  layout: ${layout}`);
   const auxNote = !all && aux.length ? `  (+${aux.length} example/fixture/docs hidden)` : '';
@@ -194,6 +194,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((err) => {
-  console.error('bootstrap-skills failed:', err instanceof Error ? err.message : err);
+  console.error('codestrata failed:', err instanceof Error ? err.message : err);
   process.exitCode = 1;
 });

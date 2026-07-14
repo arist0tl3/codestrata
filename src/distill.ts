@@ -105,7 +105,7 @@ async function readmeContext(root: string, ir: IR): Promise<string> {
 }
 
 async function loadCache(root: string): Promise<Map<string, CacheEntry>> {
-  const p = path.join(root, '.bootstrap', 'names-cache.json');
+  const p = path.join(root, '.codestrata', 'names-cache.json');
   if (!existsSync(p)) return new Map();
   try {
     return new Map(Object.entries(JSON.parse(await readFile(p, 'utf8')) as Record<string, CacheEntry>));
@@ -114,7 +114,7 @@ async function loadCache(root: string): Promise<Map<string, CacheEntry>> {
   }
 }
 async function saveCache(root: string, cache: Map<string, CacheEntry>): Promise<void> {
-  const dir = path.join(root, '.bootstrap');
+  const dir = path.join(root, '.codestrata');
   await mkdir(dir, { recursive: true });
   await writeFile(path.join(dir, 'names-cache.json'), JSON.stringify(Object.fromEntries(cache), null, 2) + '\n');
 }

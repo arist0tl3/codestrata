@@ -25,7 +25,7 @@ export interface ServeOptions {
 
 /** Regenerate the IR (default) so the dashboard reflects current code; or read the existing file. */
 async function loadIR(root: string, opts: ServeOptions): Promise<IR> {
-  const irPath = path.join(root, '.bootstrap', 'ir.json');
+  const irPath = path.join(root, '.codestrata', 'ir.json');
   if (opts.build === false && existsSync(irPath)) {
     return JSON.parse(await readFile(irPath, 'utf8')) as IR;
   }
@@ -58,7 +58,7 @@ export async function serve(target: string, port: number, opts: ServeOptions = {
   const features = ir.units.filter((u) => u.kind === 'feature').length;
   const shared = ir.units.filter((u) => u.kind === 'shared-block').length;
   server.listen(port, () => {
-    console.log(`\n  bootstrap-skills · dashboard`);
+    console.log(`\n  codestrata · dashboard`);
     console.log(`  target: ${root}`);
     console.log(`  IR: ${features} features, ${shared} shared blocks (generated ${ir.generatedAt.slice(0, 19)}Z)`);
     console.log(`\n  open  http://localhost:${port}\n  (Ctrl-C to stop)\n`);

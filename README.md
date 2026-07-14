@@ -1,4 +1,4 @@
-# bootstrap-skills
+# codestrata
 
 Point it at a TS/React/Node monorepo (or a folder of TS/JS repos) and it extracts a structured
 model of how the code fits together, then renders a **shared-component / reuse view**, a
@@ -18,7 +18,7 @@ Boundaries are 100% deterministic; the LLM only labels them.
 
 ```bash
 npm install
-npm run dev -- /path/to/monorepo             # analyze + write .bootstrap/ir.json + print summary
+npm run dev -- /path/to/monorepo             # analyze + write .codestrata/ir.json + print summary
 npm run dev -- serve /path/to/monorepo        # open the dashboard at http://localhost:4173
 npm run dev -- /path/to/monorepo --no-write   # summary only, nothing written
 npm run dev -- /path/to/monorepo --json       # print the full IR to stdout
@@ -38,7 +38,7 @@ npm run dev -- /path/to/monorepo --json       # print the full IR to stdout
 - **LLM naming** — one batched pass names + summarizes features (`inferred`, dashed) and
   summarizes shared-blocks (names stay `extracted`, solid). Runs when `ANTHROPIC_API_KEY` (or
   `ANTHROPIC_AUTH_TOKEN`) is set; `--no-llm` skips it. Names are cached by cluster signal-hash and
-  **pinned** across runs. Override the model with `BOOTSTRAP_MODEL` (default `claude-opus-4-8`).
+  **pinned** across runs. Override the model with `CODESTRATA_MODEL` (default `claude-opus-4-8`).
 - **Dashboard** (`serve`) — self-contained, offline, no build step. Force-directed graph: node
   size = fan-in, shared blocks highlighted, edge thickness = imports. Click a node for files,
   summary, and provenance. Extracted renders solid; inferred (LLM-named features) renders
@@ -47,7 +47,7 @@ npm run dev -- /path/to/monorepo --json       # print the full IR to stdout
 ## Milestones
 
 - **M0** — Skeleton + Discover ✓
-- **M1** — Substrate: ts-morph import resolution → `.bootstrap/ir.json` ✓
+- **M1** — Substrate: ts-morph import resolution → `.codestrata/ir.json` ✓
 - **M2** — Shared-component view (deterministic, LLM-free) ✓
 - **M3** — Feature map (deterministic clustering + LLM naming) ← *here*
 - **M4** — Onboarding + agent files

@@ -12,7 +12,7 @@ export interface LLMProvider {
   completeJSON<T>(opts: { system?: string; prompt: string; schema: object; maxTokens?: number }): Promise<T>;
 }
 
-const DEFAULT_MODEL = process.env.BOOTSTRAP_MODEL ?? 'claude-opus-4-8';
+const DEFAULT_MODEL = process.env.CODESTRATA_MODEL ?? 'claude-opus-4-8';
 
 class AnthropicProvider implements LLMProvider {
   readonly id: string;

@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>bootstrap-skills · shared-component view</title>
+    <title>codestrata · shared-component view</title>
     <style>
       :root {
         --bg: #0f1117; --panel: #171a22; --panel2: #1e222c; --line: #2a2f3a;
@@ -299,7 +299,7 @@
           if (live !== 'nogit' && generated !== 'nogit' && live !== generated) {
             const el = document.getElementById('stale');
             el.style.display = 'block';
-            el.textContent = `⚠ stale — source changed since this IR was generated (${generated.slice(0, 7)} → ${live.slice(0, 7)}). Re-run bootstrap-skills.`;
+            el.textContent = `⚠ stale — source changed since this IR was generated (${generated.slice(0, 7)} → ${live.slice(0, 7)}). Re-run codestrata.`;
           }
         } catch {}
       }
