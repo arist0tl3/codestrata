@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>codestrata · shared-component view</title>
+    <style>
+      :root {
+        --bg: #0f1117; --panel: #171a22; --panel2: #1e222c; --line: #2a2f3a;
+        --text: #d7dce5; --dim: #8a92a3; --accent: #f0b429; --shared: #f0b429;
+        --edge: #3a4150; --extracted: #4b9fff; --inferred: #c77dff;
+      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+        font: 13px/1.5 ui-sans-serif, -apple-system, Segoe UI, Roboto, sans-serif; }
+      #app { display: flex; height: 100vh; }
+      #main { flex: 1; position: relative; overflow: hidden; }
+      svg { width: 100%; height: 100%; display: block; cursor: grab; }
+      svg.panning { cursor: grabbing; }
+      #topbar { position: absolute; top: 0; left: 0; right: 0; padding: 10px 14px;
+        display: flex; gap: 14px; align-items: center; flex-wrap: wrap;
+        background: linear-gradient(#0f1117ee, #0f111700); z-index: 5; pointer-events: none; }
+      #topbar > * { pointer-events: auto; }
+      .title { font-weight: 600; letter-spacing: .2px; }
+      .title small { color: var(--dim); font-weight: 400; margin-left: 6px; }
+      .ctl { background: var(--panel2); border: 1px solid var(--line); color: var(--text);
+        border-radius: 7px; padding: 5px 9px; font-size: 12px; display: inline-flex;
+        gap: 6px; align-items: center; cursor: pointer; user-select: none; }
+      .ctl input { accent-color: var(--accent); }
+      #stale { background: #4a2b0e; border: 1px solid var(--accent); color: #ffe0a3;
+        padding: 6px 10px; border-radius: 7px; font-size: 12px; display: none; }
+      #legend { position: absolute; left: 14px; bottom: 12px; background: #171a22cc;
+        border: 1px solid var(--line); border-radius: 8px; padding: 8px 11px; font-size: 11px;
+        color: var(--dim); display: flex; gap: 14px; }
+      #legend b { color: var(--text); font-weight: 500; }
+      .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; vertical-align: middle; }
+      #side { width: 340px; background: var(--panel); border-left: 1px solid var(--line);
+        padding: 16px; overflow-y: auto; }
+      #side.empty { color: var(--dim); display: flex; align-items: center; justify-content: center; text-align: center; }
+      #side h2 { margin: 0 0 2px; font-size: 16px; }
+      .kind { display: inline-block; font-size: 10px; text-transform: uppercase; letter-spacing: .6px;
+        padding: 2px 7px; border-radius: 20px; margin-bottom: 12px; }
+      .kind.shared { background: #4a3a0e; color: var(--shared); }
+      .kind.unknown { background: #24303f; color: var(--dim); }
+      .stat { display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px solid var(--line); }
+      .stat span:first-child { color: var(--dim); }
+      .sec { margin-top: 16px; font-size: 11px; text-transform: uppercase; letter-spacing: .6px; color: var(--dim); }
+      .lead { margin: 4px 0 12px; font-size: 13px; color: var(--text); }
+      .prose { margin: 6px 0 0; font-size: 12.5px; line-height: 1.55; color: #c2c9d6; }
+      .files { list-style: none; margin: 6px 0 0; padding: 0; }
+      .files li { padding: 2px 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 11px; color: var(--text); word-break: break-all; }
+      .prov { margin-top: 6px; padding: 9px 11px; border-radius: 8px; background: var(--panel2);
+        border-left: 3px solid var(--extracted); }
+      .prov.inferred { border-left-color: var(--inferred); border-style: dashed; }
+      .prov .method { font-size: 10px; text-transform: uppercase; letter-spacing: .6px; }
+      .prov.extracted .method { color: var(--extracted); }
+      .prov.inferred .method { color: var(--inferred); }
+      .prov ul { margin: 5px 0 0; padding-left: 16px; color: var(--dim); font-size: 11px; }
+      node text { pointer-events: none; }
+      .nodeg { cursor: pointer; }
+      .nodeg circle { transition: stroke-width .1s; }
+      .nlabel { fill: var(--text); font-size: 11px; text-anchor: middle; paint-order: stroke;
+        stroke: #0f1117; stroke-width: 3px; }
+      .faded { opacity: .12; }
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <div id="main">
+        <svg id="svg"><g id="viewport"><g id="edges"></g><g id="nodes"></g></g></svg>
+        <div id="topbar">
+          <div class="title">feature map <small id="sub"></small></div>
+          <label class="ctl"><input type="checkbox" id="sharedOnly" /> shared blocks &amp; consumers</label>
+          <span id="modules"></span>
+          <div id="stale"></div>
+        </div>
+        <div id="legend">
+          <span><span class="dot" style="background:var(--shared)"></span><b>shared block</b> (size = fan-in)</span>
+          <span><span class="dot" style="background:var(--extracted)"></span><b>extracted</b></span>
+          <span><span class="dot" style="background:var(--inferred)"></span><b>inferred</b> (dashed)</span>
+          <span>edge thickness = imports</span>
+        </div>
+      </div>
+      <div id="side" class="empty">Click an area to inspect its files, dependencies, and provenance.</div>
+    </div>
+
+    <script>
+      const MODULE_COLORS = ['#4b9fff', '#38c172', '#e3796b', '#a78bfa', '#f0b429', '#2dd4bf', '#f472b6', '#94a3b8'];
+
+      async function main() {
+        const ir = await (await fetch('/ir.json')).json();
+        const nFeat = ir.units.filter(u => u.kind === 'feature').length;
+        const nShared = ir.units.filter(u => u.kind === 'shared-block').length;
+        document.getElementById('sub').textContent =
+          `· ${ir.target.root.split('/').pop()} · ${nFeat} features · ${nShared} shared`;
+        checkStale(ir);
+
+        // Build node/edge model from units + unitEdges.
+        const consumers = {}, uses = {};
+        for (const e of ir.unitEdges) {
+          (consumers[e.to] ??= new Set()).add(e.from);
+          (uses[e.from] ??= new Set()).add(e.to);
+        }
+        const moduleOf = id => id.split(':')[0];
+        const modules = [...new Set(ir.units.map(u => moduleOf(u.id)))].sort();
+        const modColor = Object.fromEntries(modules.map((m, i) => [m, MODULE_COLORS[i % MODULE_COLORS.length]]));
+
+        const nodes = ir.units.map(u => ({
+          id: u.id, name: u.name, kind: u.kind, unit: u,
+          mod: moduleOf(u.id),
+          fanIn: consumers[u.id]?.size ?? 0,
+          fanOut: uses[u.id]?.size ?? 0,
+          r: 8 + 4 * Math.sqrt(consumers[u.id]?.size ?? 0),
+          x: 0, y: 0, vx: 0, vy: 0,
+        }));
+        const nodeById = Object.fromEntries(nodes.map(n => [n.id, n]));
+        const edges = ir.unitEdges.map(e => ({ ...e, s: nodeById[e.from], t: nodeById[e.to] })).filter(e => e.s && e.t);
+
+        renderModuleFilter(modules, modColor);
+        layout(nodes, edges);
+        draw(nodes, edges, modColor, consumers, uses);
+      }
+
+      // ---- force-directed layout (velocity Verlet, cooling) ----
+      function layout(nodes, edges) {
+        const N = nodes.length, R = 340;
+        nodes.forEach((n, i) => { const a = (i / N) * 2 * Math.PI; n.x = Math.cos(a) * R; n.y = Math.sin(a) * R; });
+        let alpha = 1;
+        for (let iter = 0; iter < 320; iter++) {
+          alpha *= 0.99;
+          for (let i = 0; i < N; i++) {
+            const a = nodes[i];
+            for (let j = i + 1; j < N; j++) {
+              const b = nodes[j];
+              let dx = a.x - b.x, dy = a.y - b.y; let d2 = dx * dx + dy * dy || 0.01;
+              const f = (14000 / d2) * alpha; const d = Math.sqrt(d2);
+              const fx = (dx / d) * f, fy = (dy / d) * f;
+              a.vx += fx; a.vy += fy; b.vx -= fx; b.vy -= fy;
+            }
+            a.vx -= a.x * 0.008 * alpha; a.vy -= a.y * 0.008 * alpha; // gravity
+          }
+          for (const e of edges) {
+            let dx = e.t.x - e.s.x, dy = e.t.y - e.s.y; const d = Math.hypot(dx, dy) || 0.01;
+            const target = 90 + 40 * (1 - e.weight);
+            const f = (d - target) * 0.03 * alpha;
+            const fx = (dx / d) * f, fy = (dy / d) * f;
+            e.s.vx += fx; e.s.vy += fy; e.t.vx -= fx; e.t.vy -= fy;
+          }
+          for (const n of nodes) { n.x += n.vx; n.y += n.vy; n.vx *= 0.82; n.vy *= 0.82; }
+        }
+      }
+
+      // ---- rendering + interaction ----
+      const svg = document.getElementById('svg'), viewport = document.getElementById('viewport');
+      let view = { x: 0, y: 0, k: 1 };
+      function applyView() { viewport.setAttribute('transform', `translate(${view.x},${view.y}) scale(${view.k})`); }
+
+      function draw(nodes, edges, modColor, consumers, uses) {
+        const W = svg.clientWidth, H = svg.clientHeight;
+        view = { x: W / 2, y: H / 2, k: 1 }; applyView();
+        const gE = document.getElementById('edges'), gN = document.getElementById('nodes');
+        gE.innerHTML = ''; gN.innerHTML = '';
+
+        for (const e of edges) {
+          const l = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+          l.setAttribute('stroke', 'var(--edge)');
+          l.setAttribute('stroke-width', (0.6 + e.weight * 4).toFixed(2));
+          l.dataset.from = e.from; l.dataset.to = e.to;
+          e.el = l; gE.appendChild(l);
+        }
+        for (const n of nodes) {
+          const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+          g.setAttribute('class', 'nodeg'); n.g = g;
+          const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+          c.setAttribute('r', n.r);
+          c.setAttribute('fill', n.kind === 'shared-block' ? 'var(--shared)' : modColor[n.mod]);
+          c.setAttribute('fill-opacity', n.kind === 'shared-block' ? '0.92' : '0.42');
+          c.setAttribute('stroke', n.kind === 'shared-block' ? '#fff3d6' : modColor[n.mod]);
+          c.setAttribute('stroke-width', n.kind === 'shared-block' ? 2.2 : 1.2);
+          const inferred = n.unit.provenance?.method === 'inferred';
+          if (inferred) { c.setAttribute('stroke-dasharray', '3 2'); c.setAttribute('stroke', 'var(--inferred)'); }
+          g.appendChild(c);
+          const t = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+          t.setAttribute('class', 'nlabel'); t.setAttribute('dy', n.r + 12);
+          t.textContent = n.name; g.appendChild(t);
+          g.addEventListener('click', ev => { ev.stopPropagation(); select(n, nodes, edges, consumers, uses); });
+          enableDrag(g, n, nodes, edges);
+          gN.appendChild(g);
+        }
+        tick(nodes, edges);
+        setupPanZoom();
+      }
+
+      function tick(nodes, edges) {
+        for (const n of nodes) n.g.setAttribute('transform', `translate(${n.x},${n.y})`);
+        for (const e of edges) { e.el.setAttribute('x1', e.s.x); e.el.setAttribute('y1', e.s.y); e.el.setAttribute('x2', e.t.x); e.el.setAttribute('y2', e.t.y); }
+      }
+
+      function enableDrag(g, n, nodes, edges) {
+        g.addEventListener('pointerdown', ev => {
+          ev.stopPropagation(); g.setPointerCapture(ev.pointerId);
+          const move = m => {
+            const rect = svg.getBoundingClientRect();
+            n.x = (m.clientX - rect.left - view.x) / view.k;
+            n.y = (m.clientY - rect.top - view.y) / view.k;
+            tick(nodes, edges);
+          };
+          const up = () => { g.removeEventListener('pointermove', move); g.removeEventListener('pointerup', up); };
+          g.addEventListener('pointermove', move); g.addEventListener('pointerup', up);
+        });
+      }
+
+      function setupPanZoom() {
+        let panning = false, start = null;
+        svg.addEventListener('pointerdown', ev => { panning = true; start = { x: ev.clientX - view.x, y: ev.clientY - view.y }; svg.classList.add('panning'); });
+        svg.addEventListener('pointermove', ev => { if (!panning) return; view.x = ev.clientX - start.x; view.y = ev.clientY - start.y; applyView(); });
+        window.addEventListener('pointerup', () => { panning = false; svg.classList.remove('panning'); });
+        svg.addEventListener('click', () => clearSelect());
+        svg.addEventListener('wheel', ev => {
+          ev.preventDefault();
+          const rect = svg.getBoundingClientRect(), mx = ev.clientX - rect.left, my = ev.clientY - rect.top;
+          const factor = ev.deltaY < 0 ? 1.1 : 0.9, nk = Math.max(0.2, Math.min(4, view.k * factor));
+          view.x = mx - (mx - view.x) * (nk / view.k); view.y = my - (my - view.y) * (nk / view.k); view.k = nk; applyView();
+        }, { passive: false });
+      }
+
+      // ---- selection + detail panel ----
+      let selected = null;
+      function clearSelect() {
+        selected = null;
+        document.querySelectorAll('.nodeg, #edges line').forEach(el => el.classList.remove('faded'));
+        const s = document.getElementById('side'); s.className = 'empty';
+        s.textContent = 'Click an area to inspect its files, dependencies, and provenance.';
+      }
+      function select(n, nodes, edges, consumers, uses) {
+        selected = n;
+        const nbrs = new Set([n.id]);
+        edges.forEach(e => { if (e.from === n.id) nbrs.add(e.to); if (e.to === n.id) nbrs.add(e.from); });
+        nodes.forEach(m => m.g.classList.toggle('faded', !nbrs.has(m.id)));
+        edges.forEach(e => e.el.classList.toggle('faded', e.from !== n.id && e.to !== n.id));
+        const u = n.unit, inferred = u.provenance?.method === 'inferred';
+        const side = document.getElementById('side'); side.className = '';
+        side.innerHTML = `
+          <h2>${esc(n.name)}</h2>
+          <span class="kind ${n.kind === 'shared-block' ? 'shared' : 'unknown'}">${n.kind}</span>
+          ${u.summary ? `<div class="lead">${esc(u.summary)}</div>` : ''}
+          ${u.description ? `<div class="sec">How it works</div><p class="prose">${esc(u.description)}</p>` : ''}
+          ${u.connections ? `<div class="sec">Connections</div><p class="prose">${esc(u.connections)}</p>` : ''}
+          <div class="sec" style="margin-top:18px">Details</div>
+          <div class="stat"><span>module</span><span>${esc(n.mod)}</span></div>
+          <div class="stat"><span>files</span><span>${u.fileIds.length}</span></div>
+          <div class="stat"><span>used by</span><span>${n.fanIn} areas</span></div>
+          <div class="stat"><span>depends on</span><span>${n.fanOut} areas</span></div>
+          <div class="sec">Files</div>
+          <ul class="files">${u.fileIds.map(f => `<li>${esc(f)}</li>`).join('')}</ul>
+          <div class="sec">Provenance</div>
+          <div class="prov ${inferred ? 'inferred' : 'extracted'}">
+            <span class="method">${u.provenance.method}</span>
+            <ul>${u.provenance.evidence.map(e => `<li>${esc(e)}</li>`).join('')}</ul>
+          </div>`;
+      }
+      const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+
+      // ---- filters ----
+      let allNodes, allEdges;
+      function renderModuleFilter(modules, modColor) {
+        const wrap = document.getElementById('modules');
+        wrap.innerHTML = modules.map(m =>
+          `<label class="ctl"><input type="checkbox" class="modf" value="${m}" checked>
+             <span class="dot" style="background:${modColor[m]}"></span>${esc(m)}</label>`).join(' ');
+        wrap.addEventListener('change', applyFilters);
+        document.getElementById('sharedOnly').addEventListener('change', applyFilters);
+      }
+      function applyFilters() {
+        const shownMods = new Set([...document.querySelectorAll('.modf:checked')].map(i => i.value));
+        const sharedOnly = document.getElementById('sharedOnly').checked;
+        const keepShared = new Set();
+        if (sharedOnly) {
+          allNodes.forEach(n => { if (n.kind === 'shared-block') keepShared.add(n.id); });
+          allEdges.forEach(e => { if (keepShared.has(e.to)) keepShared.add(e.from); });
+        }
+        allNodes.forEach(n => {
+          const vis = shownMods.has(n.mod) && (!sharedOnly || keepShared.has(n.id));
+          n.g.style.display = vis ? '' : 'none';
+        });
+        allEdges.forEach(e => {
+          const vis = e.s.g.style.display !== 'none' && e.t.g.style.display !== 'none';
+          e.el.style.display = vis ? '' : 'none';
+        });
+      }
+      // expose to draw()
+      const _draw = draw;
+      draw = function (nodes, edges, ...rest) { allNodes = nodes; allEdges = edges; return _draw(nodes, edges, ...rest); };
+
+      async function checkStale(ir) {
+        try {
+          const { live, generated } = await (await fetch('/api/rev')).json();
+          if (live !== 'nogit' && generated !== 'nogit' && live !== generated) {
+            const el = document.getElementById('stale');
+            el.style.display = 'block';
+            el.textContent = `⚠ stale — source changed since this IR was generated (${generated.slice(0, 7)} → ${live.slice(0, 7)}). Re-run codestrata.`;
+          }
+        } catch {}
+      }
+
+      main();
+    </script>
+  </body>
+</html>

@@ -1,4 +1,4 @@
-// bootstrap-skills IR — v0.2 (see spec/v0.2.md)
+// codestrata IR — v0.2 (see spec/v0.2.md)
 // M0 populates `modules` only; the rest of the shape is declared so later milestones slot in.
 
 export const SCHEMA_VERSION = '0.2.0';
@@ -15,11 +15,15 @@ export type ModuleRole = 'frontend' | 'backend' | 'shared' | 'tool' | 'unknown';
 export type PackageManager = 'npm' | 'yarn' | 'pnpm' | 'bun';
 export type Framework = 'next' | 'react-router' | 'express' | 'nestjs';
 
+/** Whether a module is real product code or auxiliary (kept in IR, collapsed in the headline). */
+export type ModuleSignificance = 'product' | 'example' | 'fixture' | 'docs';
+
 export interface Module {
   id: string;
   name: string;
   path: string; // relative to target root ('.' for the root package)
   role: ModuleRole;
+  significance: ModuleSignificance;
   packageManager?: PackageManager;
   private?: boolean;
   frameworks: Framework[];
@@ -49,7 +53,9 @@ export interface Unit {
   name: string;
   kind: UnitKind;
   fileIds: string[];
-  summary?: string;
+  summary?: string; // one line — what it is
+  description?: string; // how it works: responsibilities, key files, flow (LLM → inferred)
+  connections?: string; // how it relates to other units (LLM → inferred)
   provenance: Provenance;
 }
 

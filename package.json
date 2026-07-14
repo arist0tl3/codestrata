@@ -1,13 +1,14 @@
 {
-  "name": "bootstrap-skills",
+  "name": "codestrata",
   "version": "0.0.0",
   "description": "Extract a structured model of a TS/React/Node monorepo and render reuse + feature views.",
   "type": "module",
   "bin": {
-    "bootstrap-skills": "./dist/cli.js"
+    "codestrata": "./dist/cli.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "web"
   ],
   "engines": {
     "node": ">=20"
@@ -19,7 +20,9 @@
     "start": "node dist/cli.js"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^0.111.0",
     "fast-glob": "^3.3.2",
+    "ts-morph": "^24.0.0",
     "yaml": "^2.5.0"
   },
   "devDependencies": {
