@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildIR, writeIR } from './ir.js';
-import type { IR } from './types.js';
+import { normalizeIR, type IR } from './types.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DASHBOARD = path.resolve(HERE, '..', 'web', 'dashboard.html');
@@ -27,7 +27,7 @@ export interface ServeOptions {
 async function loadIR(root: string, opts: ServeOptions): Promise<IR> {
   const irPath = path.join(root, '.codestrata', 'ir.json');
   if (opts.build === false && existsSync(irPath)) {
-    return JSON.parse(await readFile(irPath, 'utf8')) as IR;
+    return normalizeIR(JSON.parse(await readFile(irPath, 'utf8')) as Partial<IR>);
   }
   const ir = await buildIR(root, { llm: opts.llm });
   await writeIR(root, ir);

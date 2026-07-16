@@ -54,10 +54,10 @@ function parseArgs(argv: string[]): Args {
   return args;
 }
 
-const HELP = `codestrata — model a TS/React/Node repo; render reuse + feature views (M2)
+const HELP = `codestrata — model a TS/React/Node repo; render relationships, entities, use-cases & architecture (v0.3)
 
 Usage:
-  codestrata [path] [--all] [--json] [--no-write]
+  codestrata [path] [--all] [--json] [--no-write] [--no-llm]
   codestrata serve [path] [--port N]
 
 Commands:
@@ -68,11 +68,15 @@ Options:
   --all           Include examples/fixtures/docs in the module listing (collapsed by default)
   --json          Print the full IR as JSON to stdout
   --no-write      Do not write .codestrata/ir.json
-  --no-llm        Skip the LLM naming pass (features keep deterministic directory names)
+  --no-llm        Skip every LLM pass — features, entities, and use-cases keep their deterministic
+                  candidates (unnamed); architecture layers & violations are fully intact
   --port N        Dashboard port (default 4173)
   -h, --help      Show this help
 
-The LLM naming pass runs when ANTHROPIC_API_KEY is set (override the model with CODESTRATA_MODEL).
+The IR carries four layers on top of the substrate: a deterministic foundation (symbols, references,
+framework signals), plus entities, use-cases, and architecture. Layers, boundaries, and violations
+are deterministic; names/summaries/relationships come from the LLM pass, which runs when
+ANTHROPIC_API_KEY is set (override the model with CODESTRATA_MODEL) and is cached & pinned per layer.
 `;
 
 const ROLE_ORDER: ModuleRole[] = ['frontend', 'backend', 'shared', 'tool', 'unknown'];
@@ -136,6 +140,13 @@ function printSubstrate(ir: IR, writtenPath?: string): void {
   console.log(`    import edges: ${ir.fileEdges.length}  (static ${staticEdges}, dynamic ${dynEdges})`);
   console.log(`    possibly-unused: ${unused}${unused ? '  (inferred — see ir.json)' : ''}`);
 
+  const { routes, models, schemas } = ir.frameworkSignals;
+  const exportedSyms = ir.symbols.filter((s) => s.exported).length;
+  console.log(`    symbols: ${ir.symbols.length}  (exported ${exportedSyms}), refs ${ir.symbolRefs.length}`);
+  if (routes.length || models.length || schemas.length) {
+    console.log(`    signals: ${routes.length} routes, ${models.length} models, ${schemas.length} schemas`);
+  }
+
   const shared = ir.units.filter((u) => u.kind === 'shared-block');
   const features = ir.units.filter((u) => u.kind === 'feature');
   const consumersOf = (id: string) => new Set(ir.unitEdges.filter((e) => e.to === id).map((e) => e.from)).size;
@@ -152,6 +163,19 @@ function printSubstrate(ir: IR, writtenPath?: string): void {
       console.log(`    · ${u.name}  —  used by ${consumersOf(u.id)} areas, ${u.fileIds.length} files`);
     }
   }
+
+  const arch = ir.architecture;
+  if (arch && arch.layers.length) {
+    console.log(`\n  architecture (${arch.layers.length} layers, ${arch.violations.length} violations)`);
+    for (const l of [...arch.layers].sort((a, b) => a.order - b.order)) {
+      console.log(`    · ${l.name}  —  ${l.unitIds.length} units`);
+    }
+    if (arch.violations.length) {
+      console.log(`    ⚠ ${arch.violations.length} layering violation(s) — see ir.json`);
+    }
+  }
+  if (ir.entities.length) console.log(`\n  entities (${ir.entities.length})`);
+  if (ir.useCases.length) console.log(`  use-cases (${ir.useCases.length})`);
   if (writtenPath) console.log(`\n  wrote ${writtenPath}`);
   console.log('');
 }
@@ -176,10 +200,18 @@ async function main(): Promise<void> {
   }
 
   let distillNote = '';
+  let semanticNote = '';
   const ir = await buildIR(target, {
     llm: args.llm,
     onDistill: ({ provider, named, cached }) => {
       distillNote = `  named ${named} + reused ${cached} features via ${provider}`;
+    },
+    onSemantic: ({ provider, entities, useCases, architecture }) => {
+      semanticNote = `  semantic (${provider}): entities ${entities}; use-cases ${useCases}; architecture ${architecture}`;
+    },
+    onLlmError: ({ pass, error }) => {
+      // A degraded pass is not a build failure — the IR is still written; keep exit code 0.
+      console.warn(`⚠ ${pass} LLM pass degraded (deterministic + cached results kept): ${error}`);
     },
   });
   const writtenPath = args.write ? await writeIR(target, ir) : undefined;
@@ -190,7 +222,9 @@ async function main(): Promise<void> {
   }
   printHuman(target, ir.target.layout, ir.modules, args.all);
   printSubstrate(ir, writtenPath);
-  if (distillNote) console.log(distillNote + '\n');
+  if (distillNote) console.log(distillNote);
+  if (semanticNote) console.log(semanticNote);
+  if (distillNote || semanticNote) console.log('');
 }
 
 main().catch((err) => {

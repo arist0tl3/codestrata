@@ -2,20 +2,29 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import fg from 'fast-glob';
-import { Project, SyntaxKind, type SourceFile } from 'ts-morph';
+import { Project, SyntaxKind } from 'ts-morph';
 import type { FileEdge, FileNode, FileRole, Module, Provenance } from './types.js';
 
 const SOURCE_GLOB = '**/*.{ts,tsx,js,jsx,mjs,cjs}';
 const IGNORE = ['**/node_modules/**', '**/dist/**', '**/build/**', '**/.git/**', '**/*.d.ts'];
 const EXTS = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'];
 
+/** A per-module ts-morph Project (tsconfig-aware) plus the files added to it. Reused by symbols.ts
+ *  so the ASTs are parsed once. */
+export interface ModuleProject {
+  module: Module;
+  project: Project;
+  absFiles: string[];
+}
+
 export interface Substrate {
   files: FileNode[];
   fileEdges: FileEdge[];
+  projects: ModuleProject[];
 }
 
 /** repo-relative, posix-normalized id for a file. */
-function toId(root: string, abs: string): string {
+export function toId(root: string, abs: string): string {
   return path.relative(root, abs).split(path.sep).join('/');
 }
 
@@ -170,9 +179,11 @@ export async function extractSubstrate(root: string, modules: Module[]): Promise
   }
 
   // 3) Import resolution per module (its own tsconfig → correct path aliases/barrels).
+  //    Each module's Project is kept so symbols.ts can reuse the parsed ASTs (no second parse).
   const edges: FileEdge[] = [];
   const seen = new Set<string>();
   const dynamicTargets = new Set<string>();
+  const projects: ModuleProject[] = [];
 
   for (const m of targets) {
     const dir = path.resolve(root, m.path);
@@ -185,6 +196,7 @@ export async function extractSubstrate(root: string, modules: Module[]): Promise
     });
     const abses = absByModule.get(m) ?? [];
     for (const f of abses) project.addSourceFileAtPathIfExists(f);
+    projects.push({ module: m, project, absFiles: abses });
 
     for (const sf of project.getSourceFiles()) {
       const fromAbs = sf.getFilePath();
@@ -255,7 +267,7 @@ export async function extractSubstrate(root: string, modules: Module[]): Promise
     }
   }
 
-  return { files, fileEdges: edges };
+  return { files, fileEdges: edges, projects };
 }
 
 function uniqueRoles(roles: FileRole[]): FileRole[] {

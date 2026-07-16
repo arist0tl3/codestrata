@@ -2,8 +2,9 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { LLMProvider } from './llm.js';
+import { LLM_BATCH_SIZE, type LLMProvider } from './llm.js';
 import type { FileNode, IR, Unit } from './types.js';
+import { chunk } from './util.js';
 
 interface NamedUnit {
   id: string;
@@ -36,7 +37,10 @@ For each cluster produce:
 
 const SCHEMA = {
   type: 'object',
-  additionalProperties: false,
+  // Relaxed at the ROOT so a stray top-level key doesn't trip the CLI's schema validator (which
+  // rejects → silently retries internally until our timeout). We read only `.units`. Item objects
+  // stay strict below.
+  additionalProperties: true,
   required: ['units'],
   properties: {
     units: {
@@ -81,8 +85,8 @@ function unitSignal(u: Unit, ir: IR, fileById: Map<string, FileNode>): string {
     .join('\n');
 }
 
-/** README excerpts (root + each product module) as grounding context. */
-async function readmeContext(root: string, ir: IR): Promise<string> {
+/** README excerpts (root + each product module) as grounding context. Shared by the semantic passes. */
+export async function readmeContext(root: string, ir: IR): Promise<string> {
   const seen = new Set<string>();
   const parts: string[] = [];
   const paths = ['.', ...ir.modules.filter((m) => m.significance === 'product').map((m) => m.path)];
@@ -125,7 +129,7 @@ async function saveCache(root: string, cache: Map<string, CacheEntry>): Promise<
  * names). Boundaries are untouched. Cached by cluster signal-hash so re-runs reuse — and pin —
  * the text, per the "don't churn committed docs" rule.
  */
-export async function distill(root: string, ir: IR, provider: LLMProvider): Promise<{ named: number; cached: number }> {
+export async function distill(root: string, ir: IR, provider: LLMProvider): Promise<{ named: number; cached: number; incomplete?: boolean }> {
   const targets = ir.units.filter((u) => u.kind === 'feature' || u.kind === 'shared-block');
   const fileById = new Map(ir.files.map((f) => [f.id, f]));
   const cache = await loadCache(root);
@@ -138,27 +142,40 @@ export async function distill(root: string, ir: IR, provider: LLMProvider): Prom
   });
 
   let named = 0;
+  let incomplete = false;
   if (pending.length > 0) {
+    // Batch so each response is bounded (a single huge response can hit the model's output ceiling →
+    // truncation → the CLI's schema-validation retry storm). Cache keys ignore batch composition
+    // (signalHash is per-unit), so batching changes no keys and re-runs stay pinned. README context
+    // is computed once and reused across batches.
     const context = await readmeContext(root, ir);
-    const prompt =
-      context +
-      `Document each cluster below. Return one entry per id.\n\n` +
-      pending.map((u) => unitSignal(u, ir, fileById)).join('\n---\n');
-    const out = await provider.completeJSON<{ units: NamedUnit[] }>({ system: SYSTEM, prompt, schema: SCHEMA, maxTokens: 16000 });
-    const byId = new Map(out.units.map((n) => [n.id, n]));
-    for (const u of pending) {
-      const n = byId.get(u.id);
-      if (!n) continue;
-      cache.set(hashOf.get(u.id)!, {
-        name: n.name.trim(),
-        summary: n.summary.trim(),
-        description: n.description.trim(),
-        connections: n.connections.trim(),
-        provider: provider.id,
-      });
-      named++;
+    try {
+      for (const batch of chunk(pending, LLM_BATCH_SIZE)) {
+        const prompt =
+          context +
+          `Document each cluster below. Return one entry per id.\n\n` +
+          batch.map((u) => unitSignal(u, ir, fileById)).join('\n---\n');
+        const out = await provider.completeJSON<{ units: NamedUnit[] }>({ system: SYSTEM, prompt, schema: SCHEMA, maxTokens: 16000 });
+        const byId = new Map(out.units.map((n) => [n.id, n]));
+        for (const u of batch) {
+          const n = byId.get(u.id);
+          if (!n) continue;
+          cache.set(hashOf.get(u.id)!, {
+            name: n.name.trim(),
+            summary: n.summary.trim(),
+            description: n.description.trim(),
+            connections: n.connections.trim(),
+            provider: provider.id,
+          });
+          named++;
+        }
+        await saveCache(root, cache); // real incremental checkpoint per batch
+      }
+    } catch {
+      // Degrade gracefully: a failed/timed-out batch leaves earlier batches cached + applied. Don't
+      // rethrow — fall through to apply what we have; buildIR reports `incomplete` so a later run heals.
+      incomplete = true;
     }
-    await saveCache(root, cache);
   }
 
   let applied = 0;
@@ -179,5 +196,5 @@ export async function distill(root: string, ir: IR, provider: LLMProvider): Prom
       u.provenance.evidence = [...u.provenance.evidence, `description by ${entry.provider}`];
     }
   }
-  return { named, cached: applied - named };
+  return { named, cached: applied - named, incomplete };
 }
