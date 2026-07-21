@@ -148,7 +148,17 @@
 
     <script>
       const MODULE_COLORS = ['#4b9fff', '#38c172', '#e3796b', '#a78bfa', '#f0b429', '#2dd4bf', '#f472b6', '#94a3b8'];
-      const LAYER_ORDER = ['presentation', 'application', 'domain', 'infrastructure', 'cross-cutting'];
+      // Layer colors: canonical strata keep their CSS vars; LLM-authored layer ids get palette
+      // colors assigned by display order (deterministic per IR). Unknown ids fall back to dim.
+      const CANONICAL_LAYERS = ['presentation', 'application', 'domain', 'infrastructure', 'cross-cutting'];
+      let layerColor = () => 'var(--dim)';
+      function buildLayerColors(arch) {
+        const map = {}; let i = 0;
+        for (const c of CANONICAL_LAYERS) map[c] = `var(--l-${c})`;
+        for (const l of [...(arch?.layers ?? [])].sort((a, b) => a.order - b.order))
+          if (!map[l.id]) map[l.id] = MODULE_COLORS[i++ % MODULE_COLORS.length];
+        layerColor = id => map[id] || 'var(--dim)';
+      }
       const esc = s => String(s ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
       const SVGNS = 'http://www.w3.org/2000/svg';
       const el = (tag, attrs = {}) => { const n = document.createElementNS(SVGNS, tag); for (const k in attrs) n.setAttribute(k, attrs[k]); return n; };
@@ -269,6 +279,7 @@
         else if (sel.kind === 'entity') side.innerHTML = entityPanel(sel.data);
         else if (sel.kind === 'usecase') side.innerHTML = useCasePanel(sel.data);
         else if (sel.kind === 'layer') side.innerHTML = layerPanel(sel.data);
+        else if (sel.kind === 'pattern') side.innerHTML = patternPanel(sel.data);
       }
       const nameOfUnit = id => (store.ir.units.find(u => u.id === id) || {}).name || id;
       const nameOfEntity = id => (store.ir.entities.find(e => e.id === id) || {}).name || id;
@@ -307,7 +318,7 @@
         return `<h2>${esc(uc.name)}</h2><span class="kind">${esc(uc.trigger.kind)}</span>
           ${uc.summary ? `<div class="lead">${esc(uc.summary)}</div>` : ''}
           <div class="sec">Trigger</div><p class="prose"><span class="verb">${esc(uc.trigger.ref.split(' ')[0])}</span> ${esc(uc.trigger.ref.split(' ').slice(1).join(' '))}</p>
-          <div class="sec">Layers touched</div><div class="flow-row">${uc.layersTouched.map(l => `<span class="chip layer" style="color:var(--l-${l})">${esc(l)}</span>`).join(' ') || '<span class="ftype">none</span>'}</div>
+          <div class="sec">Strata touched</div><div class="flow-row">${uc.layersTouched.map(l => `<span class="chip layer" style="color:${layerColor(l)}">${esc(l)}</span>`).join(' ') || '<span class="ftype">none</span>'}</div>
           ${uc.reads && uc.reads.length ? `<div class="sec">Reads</div><div class="flow-row">${uc.reads.map(id => `<span class="chip read">${esc(nameOfEntity(id))}</span>`).join(' ')}</div>` : ''}
           ${uc.writes && uc.writes.length ? `<div class="sec">Writes</div><div class="flow-row">${uc.writes.map(id => `<span class="chip write">${esc(nameOfEntity(id))}</span>`).join(' ')}</div>` : ''}
           ${(!uc.reads && !uc.writes) ? `<div class="sec">Entities reached</div><div class="flow-row">${chips(uc.entityIds) || '<span class="ftype">none</span>'}</div>` : ''}
@@ -318,13 +329,21 @@
           ${provHtml(uc.provenance)}`;
       }
       function layerPanel(l) {
-        return `<h2>${esc(l.name)}</h2><span class="kind" style="color:var(--l-${l.id})">${esc(l.id)} · layer ${l.order}</span>
+        return `<h2>${esc(l.name)}</h2><span class="kind" style="color:${layerColor(l.id)}">${esc(l.id)} · layer ${l.order}</span>
           ${l.summary ? `<div class="lead">${esc(l.summary)}</div>` : ''}
           <div class="sec">Contents</div>
           <div class="stat"><span>units</span><span>${l.unitIds.length}</span></div>
           <div class="stat"><span>modules</span><span>${esc(l.moduleIds.join(', '))}</span></div>
+          ${l.rank !== undefined ? `<div class="stat"><span>dependency rank</span><span>${l.rank} (higher = outer)</span></div>` : ''}
           <div class="sec">Units</div><ul class="files">${l.unitIds.map(id => `<li>${esc(nameOfUnit(id))}</li>`).join('')}</ul>
           ${provHtml(l.provenance)}`;
+      }
+      function patternPanel(p) {
+        return `<h2>${esc(p.name)}</h2><span class="kind">design pattern</span>
+          ${p.summary ? `<div class="lead">${esc(p.summary)}</div>` : ''}
+          ${p.unitIds.length ? `<div class="sec">Units exhibiting it</div><ul class="files">${p.unitIds.map(id => `<li>${esc(nameOfUnit(id))}</li>`).join('')}</ul>` : ''}
+          ${p.moduleIds.length ? `<div class="sec">Modules</div><div class="stat"><span>modules</span><span>${esc(p.moduleIds.join(', '))}</span></div>` : ''}
+          ${provHtml(p.provenance)}`;
       }
 
       /* ======================= focus (cross-highlight) ======================= */
@@ -471,7 +490,7 @@
             </div>
             <div class="uc-flow">
               <div class="flow-row"><span class="flow-lbl">trigger</span><span class="chip">${esc(uc.trigger.ref)}</span></div>
-              <div class="flow-row"><span class="flow-lbl">layers</span>${uc.layersTouched.map(l => `<span class="chip layer" style="color:var(--l-${l})">${esc(l)}</span>`).join(' ') || '<span class="chip">—</span>'}</div>
+              <div class="flow-row"><span class="flow-lbl">strata</span>${uc.layersTouched.map(l => `<span class="chip layer" style="color:${layerColor(l)}">${esc(l)}</span>`).join(' ') || '<span class="chip">—</span>'}</div>
               <div class="flow-row"><span class="flow-lbl">units</span>${uc.unitIds.slice(0, 12).map(id => `<span class="chip">${esc(nameOfUnit(id))}</span>`).join(' ') || '<span class="chip">—</span>'}</div>
               <div class="flow-row"><span class="flow-lbl">entities</span>${rw || '<span class="chip">—</span>'}</div>
             </div>`;
@@ -516,7 +535,7 @@
           gBands.appendChild(el('rect', { class: 'lane-band', x: -2000, y: y0, width: 6000, height: LANE_H - 10 }));
           gBands.appendChild(el('line', { class: 'lane-rule', x1: -2000, y1: y0, x2: 6000, y2: y0 }));
           const lbl = el('text', { class: 'lane-label', x: PAD_X, y: y0 + 22 }); lbl.textContent = `${layer.name} · ${layer.unitIds.length}`;
-          lbl.setAttribute('fill', `var(--l-${layer.id})`); lbl.style.cursor = 'pointer';
+          lbl.setAttribute('fill', layerColor(layer.id)); lbl.style.cursor = 'pointer';
           lbl.addEventListener('click', () => setState({ selection: { kind: 'layer', data: layer } }));
           gBands.appendChild(lbl);
         });
@@ -539,7 +558,7 @@
         for (const id in pos) {
           const u = unitById[id]; const p = pos[id];
           const g = el('g', { class: 'nodeg', transform: `translate(${p.x},${p.y})` });
-          const c = el('circle', { r: 7 + 2 * Math.sqrt(u.fileIds.length), fill: `var(--l-${p.layer})`, 'fill-opacity': 0.5, stroke: `var(--l-${p.layer})`, 'stroke-width': 1.2 });
+          const c = el('circle', { r: 7 + 2 * Math.sqrt(u.fileIds.length), fill: layerColor(p.layer), 'fill-opacity': 0.5, stroke: layerColor(p.layer), 'stroke-width': 1.2 });
           g.appendChild(c);
           const t = el('text', { class: 'nlabel', dy: -12, 'font-size': 9 }); t.textContent = u.name.length > 16 ? u.name.slice(0, 15) + '…' : u.name; g.appendChild(t);
           g.addEventListener('click', ev => { ev.stopPropagation(); setState({ selection: { kind: 'unit', data: u } }); });
@@ -547,8 +566,23 @@
         }
         function curve(a, b) { const my = (a.y + b.y) / 2; return `M${a.x},${a.y} C${a.x},${my} ${b.x},${my} ${b.x},${b.y}`; }
         const legend = document.createElement('div'); legend.id = 'legend';
-        legend.innerHTML = `<span><span class="dot" style="background:var(--violation)"></span><b>violation</b> (inner→outer, dashed ⚠)</span><span>lanes = layers (outer→inner) · size = files</span>`;
+        const styleHtml = arch.style ? `<span><b>${esc(arch.style.name)}</b> — ${esc(arch.style.summary)}</span>` : '';
+        const healthHtml = arch.ranked
+          ? `<span><span class="dot" style="background:var(--violation)"></span><b>violation</b> (inner→outer, dashed ⚠)</span>`
+          : `<span><b>unranked</b> — dependency-direction rule not applied</span>`;
+        legend.innerHTML = `${styleHtml}${healthHtml}<span>lanes = layers · size = files</span>`;
         root.appendChild(legend);
+        // patterns overlay: chip per observed design pattern; click → side panel + fade to evidence
+        const patterns = arch.patterns ?? [];
+        if (patterns.length) {
+          const overlay = document.createElement('div'); overlay.className = 'overlay';
+          for (const p of patterns) {
+            const chip = document.createElement('span'); chip.className = 'ctl'; chip.textContent = p.name;
+            chip.addEventListener('click', () => setState({ selection: { kind: 'pattern', data: p } }));
+            overlay.appendChild(chip);
+          }
+          root.appendChild(overlay);
+        }
         // fit
         const totalH = TOP + layers.length * LANE_H;
         setTimeout(() => { const k = Math.min(1, (svg.clientHeight - 20) / totalH); pz.view.k = k; pz.view.x = 20; pz.view.y = 10; pz.apply(); }, 0);
@@ -558,6 +592,7 @@
           if (store.focus) visible = store.focus.unitIds;
           else if (store.selection?.kind === 'unit') visible = new Set([store.selection.data.id]);
           else if (store.selection?.kind === 'layer') visible = new Set(store.selection.data.unitIds);
+          else if (store.selection?.kind === 'pattern' && store.selection.data.unitIds.length) visible = new Set(store.selection.data.unitIds);
           for (const n of nodeEls) n.g.classList.toggle('faded', visible ? !visible.has(n.id) : false);
           for (const e of edgeEls) e.el.classList.toggle('faded', visible ? !(visible.has(e.from) && visible.has(e.to)) : false);
         }
@@ -593,6 +628,7 @@
       async function main() {
         const ir = await (await fetch('/ir.json')).json();
         store.ir = ir;
+        buildLayerColors(ir.architecture);
         const nFeat = ir.units.filter(u => u.kind === 'feature').length;
         document.getElementById('sub').textContent = `· ${ir.target.root.split('/').pop()} · ${nFeat} features · ${ir.entities.length} entities · ${ir.useCases.length} use-cases`;
         renderTabs();

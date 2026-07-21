@@ -69,14 +69,17 @@ Options:
   --json          Print the full IR as JSON to stdout
   --no-write      Do not write .codestrata/ir.json
   --no-llm        Skip every LLM pass — features, entities, and use-cases keep their deterministic
-                  candidates (unnamed); architecture layers & violations are fully intact
+                  candidates (unnamed); architecture falls back to the canonical 5-stratum split
+                  with deterministic rank-rule violations
   --port N        Dashboard port (default 4173)
   -h, --help      Show this help
 
 The IR carries four layers on top of the substrate: a deterministic foundation (symbols, references,
-framework signals), plus entities, use-cases, and architecture. Layers, boundaries, and violations
-are deterministic; names/summaries/relationships come from the LLM pass, which runs when
-ANTHROPIC_API_KEY is set (override the model with CODESTRATA_MODEL) and is cached & pinned per layer.
+framework signals), plus entities, use-cases, and architecture. Without an LLM the architecture is a
+canonical 5-stratum split; with one, the taxonomy is LLM-authored (its own layers, dependency ranks,
+style, and observed design patterns) grounded in that split, with boundaries and violations then
+recomputed deterministically against it. The LLM pass runs when ANTHROPIC_API_KEY is set (override
+the model with CODESTRATA_MODEL) and is cached & pinned per layer.
 `;
 
 const ROLE_ORDER: ModuleRole[] = ['frontend', 'backend', 'shared', 'tool', 'unknown'];
@@ -166,11 +169,16 @@ function printSubstrate(ir: IR, writtenPath?: string): void {
 
   const arch = ir.architecture;
   if (arch && arch.layers.length) {
-    console.log(`\n  architecture (${arch.layers.length} layers, ${arch.violations.length} violations)`);
+    const style = arch.style ? `${arch.style.name} · ` : '';
+    const health = arch.ranked ? `${arch.violations.length} violations` : 'unranked';
+    console.log(`\n  architecture (${style}${arch.layers.length} layers, ${health})`);
     for (const l of [...arch.layers].sort((a, b) => a.order - b.order)) {
       console.log(`    · ${l.name}  —  ${l.unitIds.length} units`);
     }
-    if (arch.violations.length) {
+    if (arch.patterns.length) {
+      console.log(`    patterns: ${arch.patterns.map((p) => p.name).join(', ')}`);
+    }
+    if (arch.ranked && arch.violations.length) {
       console.log(`    ⚠ ${arch.violations.length} layering violation(s) — see ir.json`);
     }
   }

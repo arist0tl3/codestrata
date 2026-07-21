@@ -7,9 +7,10 @@ import * as path from 'node:path';
 /**
  * Provider-agnostic LLM interface. The default transport is the local `claude` CLI (Claude Code),
  * which runs on the logged-in subscription and needs no ANTHROPIC_API_KEY; the hosted-Claude SDK
- * (BYO key) is retained as a fallback. The LLM is used only to name/summarize deterministically-
- * derived clusters — never to change boundaries — so a missing provider degrades gracefully to
- * extracted directory names.
+ * (BYO key) is retained as a fallback. Every LLM pass is grounded in deterministic candidates and
+ * validated against them (names/summaries for entities and use-cases; a sanitized re-authored
+ * taxonomy for architecture), so a missing provider degrades gracefully to the deterministic
+ * results.
  */
 export interface LLMProvider {
   readonly id: string;

@@ -67,6 +67,8 @@ export async function buildIR(root: string, opts: BuildOptions = {}): Promise<IR
   const cochange = extractCoChange(abs, new Set(files.map((f) => f.id)));
   const { units, unitEdges } = aggregate(modules, files, fileEdges, cochange);
   // Deterministic architecture: assigns unit.layerId, boundaries, and violations (always runs).
+  // This canonical 5-stratum split is the grounding + fallback; refineArchitecture may later
+  // re-author the taxonomy (restamping unit.layerId, recomputing boundaries/violations).
   const architecture = buildArchitecture(units, unitEdges, files, modules, frameworkSignals);
 
   const ir: IR = {
@@ -95,10 +97,13 @@ export async function buildIR(root: string, opts: BuildOptions = {}): Promise<IR
   ir.entities = candidateEntities(ir, projects);
   ir.useCases = candidateUseCases(ir);
 
-  // LLM passes — deterministic boundaries are already set; these only name/summarize/refine. Each is
-  // guarded: a failed/timed-out pass degrades to deterministic + cached results instead of aborting
-  // the whole build, so `ir.json` is always written. Passes stay strictly sequential — order matters:
-  // refineUseCases reads refined entity names; refineArchitecture consumes refined entities + use-cases.
+  // LLM passes — each grounded in the deterministic candidates above, and each guarded: a
+  // failed/timed-out pass degrades to deterministic + cached results instead of aborting the whole
+  // build, so `ir.json` is always written. Passes stay strictly sequential — order matters:
+  // refineUseCases reads refined entity names; refineArchitecture consumes refined entities +
+  // use-cases and runs LAST because it may re-author the layer taxonomy (restamping unit.layerId,
+  // recomputing boundaries/violations). Use-case `layersTouched` intentionally keeps the canonical
+  // strata stamped before this point — see the field's comment in types.ts.
   if (opts.llm !== false) {
     const provider = createProvider();
     if (provider) {

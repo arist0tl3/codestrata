@@ -4,7 +4,7 @@
 // signals) and three LLM-decided layers grounded in it (entities, use-cases, architecture).
 // All additions are additive — an old 0.2.0 ir.json still loads via `normalizeIR`.
 
-export const SCHEMA_VERSION = '0.3.0';
+export const SCHEMA_VERSION = '0.4.0';
 
 export type Method = 'extracted' | 'inferred';
 export interface Provenance {
@@ -59,7 +59,7 @@ export interface Unit {
   summary?: string; // one line — what it is
   description?: string; // how it works: responsibilities, key files, flow (LLM → inferred)
   connections?: string; // how it relates to other units (LLM → inferred)
-  layerId?: LayerId; // architecture layer this unit was assigned to (deterministic)
+  layerId?: LayerId; // architecture layer: canonical stratum (deterministic), restamped by the LLM taxonomy
   provenance: Provenance;
 }
 
@@ -212,20 +212,47 @@ export interface UseCase {
   entityIds: string[]; // reached entities (derived via the Entities map)
   reads?: string[]; // LLM split of entityIds
   writes?: string[];
+  // Always CANONICAL strata, even when the LLM re-authors the architecture taxonomy: it is stamped
+  // before the LLM passes, feeds the use-case grounding signal/cache (recomputing would churn that
+  // cache on every taxonomy change), and reads as a stable depth profile independent of layer names.
   layersTouched: string[];
   provenance: Provenance;
 }
 
-// --- Architecture (deterministic layers/boundaries/violations; LLM names + business relations) ---
-export type LayerId = 'presentation' | 'application' | 'domain' | 'infrastructure' | 'cross-cutting';
+// --- Architecture ---
+// Hybrid contract (v0.4): a deterministic pass always classifies every unit into one of five
+// canonical strata (grounding + `--no-llm` fallback, with canonical ranks and rank-rule
+// violations). The LLM pass may then author its OWN taxonomy — its own layer ids/names/order,
+// reassigning bounded (module × canonical-stratum) groups — plus an architecture style, observed
+// design patterns, and per-layer dependency ranks (or `ranked: false` for non-layered systems).
+// Boundaries and violations are recomputed deterministically against whichever assignment stands.
+export type CanonicalLayerId = 'presentation' | 'application' | 'domain' | 'infrastructure' | 'cross-cutting';
+/** Free-form: canonical ids under `--no-llm`, LLM-authored kebab-case slugs otherwise. */
+export type LayerId = string;
 export interface ArchLayer {
   id: LayerId;
   name: string;
   order: number;
+  /** Dependency rank (higher = outer). Absent when `Architecture.ranked` is false. */
+  rank?: number;
   unitIds: string[];
   moduleIds: string[];
   summary?: string;
   provenance: Provenance;
+}
+/** Overall architectural style in the LLM's own words ("hexagonal", "event-driven pipeline", …). */
+export interface ArchStyle {
+  name: string;
+  summary: string;
+  provenance: Provenance; // 'inferred'
+}
+/** An observed design pattern with id-grounded evidence (validated against real unit/module ids). */
+export interface ArchPattern {
+  name: string;
+  summary: string;
+  unitIds: string[];
+  moduleIds: string[];
+  provenance: Provenance; // 'inferred'
 }
 export interface ArchBoundary {
   from: LayerId;
@@ -253,9 +280,13 @@ export interface ArchRelationship {
   provenance: Provenance; // 'inferred'
 }
 export interface Architecture {
+  style?: ArchStyle; // LLM only; absent under --no-llm
+  /** False when the LLM declared the architecture non-layered — the rank rule then does not apply. */
+  ranked: boolean;
   layers: ArchLayer[];
   boundaries: ArchBoundary[];
   violations: ArchViolation[];
+  patterns: ArchPattern[]; // LLM only; [] under --no-llm
   relationships: ArchRelationship[];
   provenance: Provenance;
 }
@@ -307,7 +338,10 @@ export function normalizeIR(raw: Partial<IR>): IR {
     },
     entities: raw.entities ?? [],
     useCases: raw.useCases ?? [],
-    architecture: raw.architecture ?? null,
+    // Pre-0.4 files carry the canonical taxonomy, which is ranked; patterns/style are LLM-only additions.
+    architecture: raw.architecture
+      ? { ...raw.architecture, ranked: raw.architecture.ranked ?? true, patterns: raw.architecture.patterns ?? [] }
+      : null,
     generatedAt: raw.generatedAt ?? new Date().toISOString(),
     sourceRevision: raw.sourceRevision ?? 'nogit',
   };
